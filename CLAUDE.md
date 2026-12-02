@@ -15,13 +15,15 @@ Le propriétaire n'est pas développeur et travaille depuis un iPhone : messages
 - **Côté ludique** : mascotte « Gamelle » (une gamelle avec un visage, humeurs : happy, hungry, party, worried, wink), phrases taquines en tutoiement, confettis + toast quand chaque jour de la semaine a au moins un repas, compteur de semaines bouclées d'affilée et de portions sauvées.
 - **Look** : direction « Marché » : vert herbe, fond vert très pâle, Bitter (titres) + DM Sans (texte). Clair et sombre suivent le réglage du téléphone, pas de bouton.
 - **Annuler** : toast « Annuler » après chaque suppression ou modification importante (instantané complet de l'état).
+- **Sauvegarde automatique** (ajoutée le 2 déc. 2026, à sa demande : c'est sa façon de gérer les données, comme VibeCheck) : voir plus bas. Plus de boutons d'export/import manuels.
 - **Plus tard (pas encore fait)** : suivi du budget, scan OCR des tickets de caisse pour proposer des recettes.
 
 ## Règles de la maison
 
 - Aucune requête vers un serveur extérieur : polices, icônes et code sont dans le dépôt. La politique de sécurité du contenu (`index.html`) n'autorise que les fichiers de l'appli. Pas de style en ligne dans le HTML (bloqué par cette politique) : utiliser des classes, ou `el.style.setProperty` en JavaScript.
 - Pas de suivi, pas de pub, pas de compte, pas de cookie.
-- Tout reste sur le téléphone (`localStorage`, clé `gamelle:state`). Sauvegarde/restauration par fichier JSON dans les Réglages.
+- Sur le téléphone : `localStorage` `gamelle:state` (l'état) et `gamelle:sync` (clé GitHub, clé de chiffrement, version du fichier distant, en attente ou pas).
+- Seule sortie autorisée : `https://api.github.com` (dans `connect-src`), pour la sauvegarde automatique.
 - Tous les noms de stockage commencent par `gamelle` (plusieurs applis partagent hichamabd.github.io). Cache du service worker : `gamelle-vN`.
 - Dépôt public : aucune donnée perso, aucun secret.
 - iPhone : zones sûres respectées, champs en 16 px minimum, cibles tactiles ≥ 44 px, `prefers-reduced-motion` respecté.
@@ -37,6 +39,17 @@ Le propriétaire n'est pas développeur et travaille depuis un iPhone : messages
 - `sw.js` : hors ligne. **Changer `CACHE` (gamelle-v1 → v2…) à chaque modification de fichier**, et ajouter tout nouveau fichier à `FILES`.
 - `fonts/` : Bitter et DM Sans, réduites au latin (licences OFL incluses).
 - `icons/` : icônes de l'appli (la mascotte sur fond vert).
+
+## Sauvegarde automatique (js/sync.js, js/github.js, js/crypto.js)
+
+- Chaque enregistrement local (`S.save()`) appelle `Sync.changed()` ; l'envoi part 2,5 s après le dernier changement, et tout de suite quand l'appli passe en arrière-plan ou revient en ligne.
+- Le téléphone chiffre tout l'état (AES-256-GCM, clé aléatoire de 256 bits, contexte `gamelle/state/v1`) et l'écrit dans `gamelle.json` sur la branche **`data`** du dépôt (API Contents, avec le `sha` lu avant). Jamais sur `gh-pages` : une sauvegarde ne relance pas la publication du site.
+- Clé GitHub « fine-grained » limitée au dépôt Gamelle, droit Contents en écriture, lien de création pré-rempli (`TOKEN_URL`). Elle reste sur le téléphone.
+- Fichier-clé `gamelle-fichier-cle.json` : la clé de chiffrement, verrouillée par un code à 6 chiffres (PBKDF2-SHA256, 600 000 tours, contexte `gamelle/key-file/v1`). Sur un nouveau téléphone : clé GitHub + fichier-clé + code → tout revient. Sans fichier-clé, « Remplacer par ce téléphone » écrase l'ancienne sauvegarde avec une nouvelle clé.
+- À l'ouverture et au retour dans l'appli (au plus toutes les 15 s), `Sync.pull()` récupère la version distante si elle a changé.
+- Conflit (409, deux appareils) : la version dont `updatedAt` est la plus récente gagne, en entier. Limite acceptée : si deux appareils modifient entre deux synchronisations, les changements du plus ancien sont perdus. Il utilise un seul téléphone.
+- Ce qui est public : l'existence du fichier chiffré et l'heure des sauvegardes (commits « Sauvegarde »). Le contenu est illisible.
+- Tester sans GitHub : intercepter `https://api.github.com/**` dans Playwright avec un faux qui gère GET/PUT contents, POST git/trees, git/commits, git/refs, 401 et 409.
 
 ## Publication
 

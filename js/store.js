@@ -34,13 +34,21 @@ function migrate(s) {
   return out;
 }
 
+// Appelé après chaque enregistrement (la sauvegarde GitHub s'y branche).
+let onSave = null;
+export function setOnSave(fn) { onSave = fn; }
+
 export function save() {
+  state.updatedAt = Date.now();
   try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { /* plein : rien à faire */ }
+  if (onSave) onSave();
 }
 
-export function replaceState(s) {
+// silent : état venu de GitHub, inutile de le renvoyer.
+export function replaceState(s, opts = {}) {
   state = migrate(s);
-  save();
+  try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { /* plein */ }
+  if (!opts.silent && onSave) onSave();
 }
 
 // ---------- Annuler ----------

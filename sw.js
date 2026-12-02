@@ -1,8 +1,9 @@
 // Garde l'appli disponible hors ligne. Changer CACHE à chaque mise à jour des fichiers.
-const CACHE = 'gamelle-v1';
+const CACHE = 'gamelle-v2';
 const FILES = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/app.js', 'js/store.js', 'js/ingredients.js', 'js/icons.js', 'js/mascot.js',
+  'js/sync.js', 'js/github.js', 'js/crypto.js',
   'fonts/bitter.woff', 'fonts/dmsans.woff',
   'icons/icon.svg', 'icons/apple-touch-icon.png', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png',
 ];

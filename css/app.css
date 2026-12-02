@@ -346,3 +346,22 @@ label.btn { position: relative; overflow: hidden; }
 .btn { white-space: nowrap; }
 .row > .btn { padding: 0 12px; min-width: 0; }
 .kv span { display: block; line-height: 1.35; }
+
+/* ---------- Sauvegarde automatique ---------- */
+.banner { margin-top: 14px; padding: 14px 14px 12px; border-radius: var(--radius); background: var(--herb-soft); color: var(--herb-text); }
+.banner p { font-size: 15px; line-height: 1.4; }
+.banner .row { margin-top: 10px; }
+.banner .btn { min-height: 44px; }
+.banner.warn { background: var(--tomato-soft); color: var(--tomato); }
+.banner.warn .btn { background: var(--card); color: var(--tomato); }
+.lead { font-size: 16px; line-height: 1.45; margin-top: 4px; }
+.howto { list-style: none; counter-reset: s; padding: 0; margin: 18px 0 0; display: flex; flex-direction: column; gap: 18px; }
+.howto li { counter-increment: s; position: relative; padding-left: 40px; display: flex; flex-direction: column; gap: 8px; }
+.howto li::before { content: counter(s); position: absolute; left: 0; top: -1px; width: 28px; height: 28px; border-radius: 50%; background: var(--herb); color: var(--herb-ink); font-weight: 600; font-size: 15px; display: grid; place-items: center; }
+.howto b { font-weight: 600; }
+.howto span { color: var(--muted); font-size: 14px; line-height: 1.45; }
+.howto .btn { align-self: flex-start; }
+.input.pin { letter-spacing: .5em; font-size: 22px; text-align: center; font-variant-numeric: tabular-nums; }
+.note.ok { background: var(--herb-soft); }
+a.btn { text-decoration: none; }
+.note + .lead { margin-top: 14px; }

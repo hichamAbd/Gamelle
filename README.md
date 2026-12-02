@@ -22,7 +22,10 @@ Sur Android : ouvre le lien dans Chrome, menu ⋮, puis **Ajouter à l'écran d'
 
 ## Tes données
 
-Tout reste sur ton téléphone, dans le navigateur. Rien n'est envoyé nulle part : pas de compte, pas de suivi, pas de pub.
-Pense à faire une sauvegarde de temps en temps (Réglages ⚙ → Enregistrer une sauvegarde) : si Safari fait le ménage dans ses données, tu pourras tout recharger.
+Elles vivent sur ton téléphone. Si tu actives la **sauvegarde automatique** (Réglages ⚙), chaque changement part aussi, chiffré par ton téléphone, dans la branche `data` de ce dépôt. Sans ta clé, le fichier est illisible : on ne voit que l'heure des sauvegardes.
+Ton **fichier-clé** (enregistré une fois, dans Fichiers › iCloud Drive) et ton code à 6 chiffres te permettent de tout retrouver sur un nouveau téléphone.
+
+Pas de compte, pas de suivi, pas de pub. La seule connexion est celle vers GitHub, pour la sauvegarde.
+Utilise Gamelle depuis l'icône de l'écran d'accueil plutôt que dans un onglet Safari : sur iPhone, les deux ne partagent pas leurs données.
 
 Polices : Bitter et DM Sans (licence SIL Open Font License, fichiers dans `fonts/`).

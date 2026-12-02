@@ -2,6 +2,7 @@ import * as S from './store.js';
 import { parseLines, keyOf, fmtIngredient, fmtNum, unitLabel, AISLES, aisleName, aisleEmoji, FOOD_EMOJI } from './ingredients.js';
 import { ICONS } from './icons.js';
 import { mascotSVG, randomLine } from './mascot.js';
+import * as Sync from './sync.js';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -76,6 +77,7 @@ function weekView() {
   return `<div class="screen">
     <div class="head"><h1>Ma semaine</h1><button class="iconbtn" data-act="settings" aria-label="Réglages">${ICONS.gear}</button></div>
     ${weekNav()}
+    ${syncBanner()}
     <div class="mascot-row">
       <button class="mascot-btn" data-act="mascot" aria-label="Parler à Gamelle">${mascotSVG(ui.bubble ? 'wink' : mood)}</button>
       <p class="bubble" aria-live="polite">${esc(ui.bubble || line)}</p>
@@ -663,12 +665,236 @@ function settingsSheet(c) {
         <div class="chips">${all.map(([k, n]) => `<button class="chip" data-act="unpantry" data-key="${esc(k)}" aria-label="Retirer ${esc(n)}">${esc(up(n))} ${ICONS.close}</button>`).join('') || '<p class="hint">Rien pour l’instant.</p>'}</div>
         <form class="addrow" data-form="pantry-add"><input class="input" name="p" placeholder="Huile d’olive, cumin…" autocomplete="off" enterkeyhint="done"><button class="btn" type="submit" aria-label="Ajouter">${ICONS.plus}</button></form>
         <small>Ces ingrédients ne vont jamais sur la liste de courses.</small></div>
-      <div class="field"><span>Sauvegarde</span>
-        <p class="hint">Tout reste sur ton téléphone, rien n’est envoyé nulle part. Fais une sauvegarde de temps en temps : si Safari fait le ménage, tu récupères tout.</p>
-        <div class="actions"><button class="btn" data-act="export">${ICONS.download}Enregistrer une sauvegarde</button>
-        <label class="btn">${ICONS.upload}Charger une sauvegarde<input class="sr" type="file" accept="application/json,.json" data-input="import"></label></div></div>`,
+      ${syncSection(c)}`,
   };
 }
+
+// ---------------------- Sauvegarde automatique (GitHub) ----------------------
+const NUDGE = 'gamelle:nudge';
+function ago(t) {
+  const m = Math.round((Date.now() - t) / 60000);
+  if (m < 1) return 'à l’instant';
+  if (m < 60) return `il y a ${m} min`;
+  const h = Math.round(m / 60);
+  if (h < 24) return `il y a ${h} h`;
+  return `le ${new Date(t).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })}`;
+}
+
+function syncLine() {
+  const s = Sync.status();
+  if (s.error === 'auth' || s.error === 'denied' || s.error === 'repo') return ['warn', 'Ta clé GitHub ne marche plus (expirée ou retirée). Change-la pour reprendre la sauvegarde.'];
+  if (s.error === 'key') return ['warn', 'Les données sur GitHub ne s’ouvrent pas avec la clé de ce téléphone.'];
+  if (s.dirty && (s.error === 'offline' || !navigator.onLine)) return ['', 'Pas de connexion. Tes changements partent dès que tu es en ligne.'];
+  if (s.dirty) return ['', 'Enregistrement en cours…'];
+  if (s.error === 'offline') return ['', 'Pas de connexion pour l’instant. Tout est à jour sur ce téléphone.'];
+  if (s.error) return ['warn', 'La dernière sauvegarde a échoué. Je réessaie au prochain changement.'];
+  return ['ok', `Tout est enregistré sur GitHub${s.at ? ', ' + ago(s.at) : ''}.`];
+}
+
+function bannerKey() {
+  const s = Sync.status();
+  if (s.on) return ['auth', 'denied', 'repo', 'key'].includes(s.error) ? 'broken' : '';
+  if (!S.state.recipes.length && !S.state.meals.length) return '';
+  let until = 0;
+  try { until = Number(localStorage.getItem(NUDGE)) || 0; } catch (e) { /* rien */ }
+  return Date.now() < until ? '' : 'off';
+}
+let lastBanner = null;
+function syncBanner() {
+  const k = bannerKey();
+  lastBanner = k;
+  if (k === 'broken') {
+    return `<div class="banner warn"><p>Sauvegarde en pause : ta clé GitHub ne marche plus.</p>
+      <div class="row"><button class="btn" data-act="sync-retoken">Changer la clé</button></div></div>`;
+  }
+  if (k === 'off') {
+    return `<div class="banner"><p>Active la sauvegarde automatique : tes recettes et ta semaine partent chiffrées sur ton GitHub, sans que tu y penses.</p>
+      <div class="row"><button class="btn primary" data-act="sync-open">Activer</button><button class="btn ghost" data-act="sync-later">Plus tard</button></div></div>`;
+  }
+  return '';
+}
+
+function syncSection(c) {
+  const s = Sync.status();
+  if (!s.on) {
+    return `<div class="field"><span>Sauvegarde automatique</span>
+      <p class="hint">Pas encore activée : tout est seulement sur ce téléphone.</p>
+      <div class="actions"><button class="btn primary" data-act="sync-open">Activer la sauvegarde automatique</button></div></div>`;
+  }
+  const [kind, line] = syncLine();
+  const broken = kind === 'warn';
+  return `<div class="field"><span>Sauvegarde automatique</span>
+    <p class="note ${broken ? 'warn' : ''}">${esc(line)}</p>
+    <small>Chaque changement part tout seul, chiffré, dans ton dépôt GitHub Gamelle. Personne ne peut le lire sans ta clé.</small>
+    <div class="actions">
+      ${broken ? '<button class="btn primary" data-act="sync-retoken">Changer de clé GitHub</button>' : ''}
+      ${s.dirty && !broken ? '<button class="btn" data-act="sync-now">Enregistrer maintenant</button>' : ''}
+      <button class="btn" data-act="sync-rekey">${ICONS.download}Refaire mon fichier-clé</button>
+      ${broken ? '' : '<button class="btn" data-act="sync-retoken">Changer de clé GitHub</button>'}
+      ${c.confirmStop
+        ? `<p class="note warn">Ce téléphone arrête d’enregistrer sur GitHub. Tes données restent ici et sur GitHub.</p>
+           <button class="btn danger" data-act="sync-stop-yes">Oui, arrêter sur ce téléphone</button>`
+        : '<button class="btn ghost" data-act="sync-stop">Arrêter sur ce téléphone</button>'}
+    </div></div>`;
+}
+
+const PIN_HINT = 'Il protège ton fichier-clé. Personne ne peut le réinitialiser : choisis-en un dont tu te souviendras.';
+const pinField = (name, label, value = '') => `<label class="field"><span>${label}</span>
+  <input class="input pin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off" data-input="${name}" value="${esc(value)}"></label>`;
+
+// mode : setup (première fois), retoken (nouvelle clé GitHub), rekey (nouveau fichier-clé)
+function openSync(mode = 'setup') {
+  openSheet(syncSheet, { mode, step: mode === 'rekey' ? 'pin' : 'token', token: '', pin1: '', pin2: '', pin: '', file: '', fileName: '', error: '', busy: false });
+}
+
+function syncSheet(c) {
+  const err = c.error ? `<p class="note warn">${esc(c.error)}</p>` : '';
+  const wait = (label) => (c.busy ? 'Un instant…' : label);
+  if (c.step === 'token') {
+    return {
+      title: c.mode === 'retoken' ? 'Nouvelle clé GitHub' : 'Sauvegarde automatique',
+      body: `${c.mode === 'setup' ? '<p class="lead">Chaque changement s’enregistre tout seul, chiffré, dans ton dépôt GitHub Gamelle. Personne ne peut le lire sans ta clé, et rien ne part ailleurs.</p>' : ''}
+        <ol class="howto">
+          <li><b>Crée une clé GitHub</b><span>Le formulaire est déjà rempli. Sous « Repository access », choisis « Only select repositories », puis « Gamelle ». Touche « Generate token » et copie la clé.</span>
+            <a class="btn" href="${Sync.TOKEN_URL}" target="_blank" rel="noopener noreferrer">${ICONS.share}Ouvrir GitHub</a></li>
+          <li><b>Colle-la ici</b>
+            <input class="input" data-input="gh-token" value="${esc(c.token)}" placeholder="github_pat_…" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></li>
+        </ol>${err}`,
+      foot: `<button class="btn primary wide" data-act="sync-token">${wait('Continuer')}</button>`,
+    };
+  }
+  if (c.step === 'new' || c.step === 'pin') {
+    return {
+      title: c.step === 'pin' ? 'Nouveau fichier-clé' : 'Choisis ton code',
+      body: `${c.replaceSha ? '<p class="note warn">Les données déjà sur GitHub seront remplacées par celles de ce téléphone.</p>' : ''}
+        ${pinField('pin1', 'Un code à 6 chiffres', c.pin1)}${pinField('pin2', 'Encore une fois', c.pin2)}
+        <p class="hint">${PIN_HINT}</p>${err}`,
+      foot: `<button class="btn primary wide" data-act="${c.step === 'pin' ? 'sync-pin' : 'sync-create'}">${wait(c.step === 'pin' ? 'Continuer' : 'Activer la sauvegarde')}</button>`,
+    };
+  }
+  if (c.step === 'restore') {
+    return {
+      title: 'Tout récupérer',
+      body: `<p class="lead">Tes données sont déjà sur GitHub. Pour les retrouver sur ce téléphone, choisis ton fichier-clé et tape ton code.</p>
+        <div class="field"><span>Fichier-clé</span>
+          <label class="btn wide">${ICONS.upload}${c.fileName ? esc(c.fileName) : 'Choisir le fichier-clé'}<input class="sr" type="file" accept="application/json,.json" data-input="keyfile"></label></div>
+        ${pinField('pin', 'Ton code à 6 chiffres', c.pin)}${err}
+        <div class="actions">${c.confirmFresh
+          ? `<p class="note warn">Sans fichier-clé, l’ancienne sauvegarde ne peut plus être ouverte. Je peux la remplacer par ce qu’il y a sur ce téléphone, avec une nouvelle clé.</p>
+             <button class="btn danger" data-act="sync-fresh">Remplacer par ce téléphone</button>`
+          : '<button class="btn ghost" data-act="sync-lost">Je n’ai plus mon fichier-clé</button>'}</div>`,
+      foot: `<button class="btn primary wide" data-act="sync-restore">${wait('Tout récupérer')}</button>`,
+    };
+  }
+  // step keyfile
+  return {
+    title: 'Ton fichier-clé',
+    body: `${c.mode === 'setup' ? '<p class="note">La sauvegarde automatique est active.</p>' : ''}
+      <p class="lead">Avec ton code, ce fichier te permet de tout retrouver sur un nouveau téléphone. Enregistre-le dans Fichiers, sur iCloud Drive.</p>
+      <div class="actions"><button class="btn ${c.saved ? '' : 'primary'}" data-act="sync-keyfile">${ICONS.download}${c.saved ? 'L’enregistrer encore' : 'Enregistrer le fichier-clé'}</button></div>`,
+    foot: `<button class="btn ${c.saved ? 'primary' : 'ghost'} wide" data-act="sheet-close">Terminé</button>`,
+  };
+}
+
+function ghMessage(e) {
+  const k = e && (e.kind || (e.status === 0 ? 'offline' : e.status === 401 ? 'auth' : e.status === 403 ? 'denied' : e.status === 404 ? 'repo' : 'other'));
+  if (k === 'offline') return 'Pas de connexion. Réessaie quand tu es en ligne.';
+  if (k === 'auth') return 'GitHub refuse cette clé. Vérifie que tu l’as copiée en entier.';
+  if (k === 'denied' || k === 'repo') return 'Cette clé ne peut pas écrire dans le dépôt Gamelle. Recrée-la en choisissant « Gamelle » sous « Repository access ».';
+  return 'GitHub n’a pas répondu comme prévu. Réessaie dans un moment.';
+}
+
+async function shareFile(text, name) {
+  const file = new File([text], name, { type: 'application/json' });
+  try {
+    if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: name }); return true; }
+  } catch (err) { if (err && err.name === 'AbortError') return false; }
+  const url = URL.createObjectURL(file);
+  const a = document.createElement('a');
+  a.href = url; a.download = name; document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+  return true;
+}
+
+async function busyStep(c, fn) {
+  if (c.busy) return;
+  c.busy = true; c.error = ''; sheet.refresh();
+  try { await fn(); } catch (e) { c.error = typeof e === 'string' ? e : ghMessage(e); }
+  c.busy = false;
+  if (sheet && sheet.ctx === c) sheet.refresh();
+}
+
+function checkPins(c) {
+  if (!/^\d{6}$/.test(c.pin1)) throw 'Le code doit faire exactement 6 chiffres.';
+  if (c.pin1 !== c.pin2) throw 'Les deux codes ne sont pas pareils.';
+}
+
+const SYNC_ACTIONS = {
+  'sync-open': () => openSync('setup'),
+  'sync-retoken': () => openSync('retoken'),
+  'sync-rekey': () => openSync('rekey'),
+  'sync-later': () => { try { localStorage.setItem(NUDGE, String(Date.now() + 7 * 86400000)); } catch (e) { /* rien */ } render(); },
+  'sync-now': () => Sync.push(),
+  'sync-stop': () => { sheet.ctx.confirmStop = true; sheet.refresh(); },
+  'sync-stop-yes': () => { Sync.stop(); sheet.ctx.confirmStop = false; sheet.refresh(); render(); toast('Sauvegarde arrêtée sur ce téléphone', false); },
+  'sync-token': () => {
+    const c = sheet.ctx;
+    busyStep(c, async () => {
+      const token = c.token.trim();
+      if (!token) throw 'Colle d’abord ta clé GitHub.';
+      if (c.mode === 'retoken') {
+        await Sync.changeToken(token);
+        closeSheet(true); render(); toast('Nouvelle clé enregistrée, la sauvegarde reprend', false);
+        return;
+      }
+      const remote = await Sync.probe(token);
+      c.token = token; c.remote = remote;
+      c.step = remote ? 'restore' : 'new';
+    });
+  },
+  'sync-create': () => {
+    const c = sheet.ctx;
+    busyStep(c, async () => {
+      checkPins(c);
+      await Sync.startFresh(c.token, c.replaceSha);
+      c.fileText = await Sync.keyFile(c.pin1); // préparé d'avance : le partage doit suivre le toucher
+      c.pin1 = c.pin2 = '';
+      c.step = 'keyfile';
+      render();
+    });
+  },
+  'sync-pin': () => {
+    const c = sheet.ctx;
+    busyStep(c, async () => {
+      checkPins(c);
+      c.fileText = await Sync.keyFile(c.pin1);
+      c.pin1 = c.pin2 = '';
+      c.step = 'keyfile';
+    });
+  },
+  'sync-keyfile': async () => {
+    const c = sheet.ctx;
+    if (await shareFile(c.fileText, Sync.KEYFILE_NAME)) { c.saved = true; sheet.refresh(); }
+  },
+  'sync-restore': () => {
+    const c = sheet.ctx;
+    busyStep(c, async () => {
+      if (!c.file) throw 'Choisis d’abord ton fichier-clé.';
+      if (!/^\d{6}$/.test(c.pin)) throw 'Tape ton code à 6 chiffres.';
+      try {
+        S.snapshot();
+        await Sync.restore(c.token, c.file, c.pin, c.remote);
+      } catch (e) {
+        if (e.message === 'file') throw 'Ce fichier n’est pas un fichier-clé de Gamelle.';
+        if (e.name === 'OperationError' || e.message === 'format') throw 'Code incorrect, ou fichier-clé d’une autre sauvegarde.';
+        throw e;
+      }
+      closeSheet(true); render(); toast('Tout est revenu !', false);
+    });
+  },
+  'sync-lost': () => { sheet.ctx.confirmFresh = true; sheet.refresh(); },
+  'sync-fresh': () => { const c = sheet.ctx; c.replaceSha = c.remote && c.remote.sha; c.step = 'new'; c.error = ''; sheet.refresh(); },
+};
 
 // ====================== Actions ======================
 const ACTIONS = {
@@ -831,7 +1057,7 @@ const ACTIONS = {
     commit();
   },
   unpantry: (el) => { const k = el.dataset.key; S.setCatalog(k, { pantry: false }); commit(); },
-  export: exportData,
+  ...SYNC_ACTIONS,
 };
 
 document.addEventListener('click', (e) => {
@@ -854,10 +1080,16 @@ document.addEventListener('input', (e) => {
   else if (k === 'ed-name') { c.name = el.value; if (c.error) { c.error = ''; } }
   else if (k === 'ed-ings') { c.ings = el.value; $('#ing-preview').innerHTML = ingPreview(c.ings); }
   else if (k === 'ed-steps') { c.steps = el.value; }
+  else if (k === 'gh-token') { c.token = el.value; }
+  else if (k === 'pin1' || k === 'pin2' || k === 'pin') { el.value = el.value.replace(/\D/g, '').slice(0, 6); c[k] = el.value; }
 });
 
 document.addEventListener('change', (e) => {
-  if (e.target.dataset && e.target.dataset.input === 'import') importData(e.target.files[0]);
+  if (e.target.dataset && e.target.dataset.input === 'keyfile' && sheet) {
+    const f = e.target.files[0];
+    if (!f) return;
+    f.text().then((t) => { sheet.ctx.file = t; sheet.ctx.fileName = f.name; sheet.ctx.error = ''; sheet.refresh(); });
+  }
 });
 
 document.addEventListener('submit', (e) => {
@@ -880,7 +1112,7 @@ document.addEventListener('submit', (e) => {
 
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && sheet) closeSheet(); });
 
-// ====================== Partage, sauvegarde ======================
+// ====================== Partage ======================
 async function shareList() {
   const { list } = S.shoppingList(ui.ws);
   const todo = list.filter((i) => !i.checked);
@@ -897,34 +1129,6 @@ async function shareList() {
   } catch (err) { if (err && err.name === 'AbortError') return; }
   try { await navigator.clipboard.writeText(text); toast('Liste copiée, colle-la où tu veux', false); }
   catch { toast('Impossible de partager ici', false); }
-}
-
-async function exportData() {
-  const data = JSON.stringify({ app: 'gamelle', version: 1, saved: new Date().toISOString(), state: S.state }, null, 1);
-  const name = `gamelle-sauvegarde-${S.today()}.json`;
-  const file = new File([data], name, { type: 'application/json' });
-  try {
-    if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: name }); return; }
-  } catch (err) { if (err && err.name === 'AbortError') return; }
-  const url = URL.createObjectURL(file);
-  const a = document.createElement('a');
-  a.href = url; a.download = name; document.body.append(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 4000);
-  toast('Sauvegarde enregistrée', false);
-}
-
-async function importData(file) {
-  if (!file) return;
-  try {
-    const data = JSON.parse(await file.text());
-    if (data.app !== 'gamelle' || !data.state) throw new Error('format');
-    S.snapshot();
-    S.replaceState(data.state);
-    closeSheet(true);
-    commit('Sauvegarde chargée');
-  } catch {
-    toast('Ce fichier n’est pas une sauvegarde de Gamelle', false);
-  }
 }
 
 // ====================== Toast et fête ======================
@@ -965,6 +1169,28 @@ function checkCelebrate(ws) {
 }
 
 // ====================== Démarrage ======================
+S.setOnSave(() => Sync.changed());
+Sync.onChange((evt) => {
+  if (evt === 'remote') {
+    render();
+    if (sheet && sheet.build !== syncSheet) sheet.refresh();
+    return;
+  }
+  if (ui.tab === 'week' && bannerKey() !== lastBanner) render();
+  if (sheet && sheet.build === settingsSheet && !sheet.el.contains(document.activeElement)) sheet.refresh();
+});
+let lastPull = 0;
+function pullSoon() {
+  if (Date.now() - lastPull < 15000) return;
+  lastPull = Date.now();
+  Sync.pull();
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') Sync.push();
+  else pullSoon();
+});
+window.addEventListener('online', () => Sync.push());
 render();
+pullSoon();
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
